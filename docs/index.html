@@ -237,7 +237,7 @@ footer{background:var(--bg);border-top:1px solid var(--border);padding:32px 0}
         <span class="feature-icon">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
         </span>
-        <h3>12 assertion types</h3>
+        <h3>11 assertion types</h3>
         <p><code>contains</code>, <code>regex</code>, <code>json-schema</code>, <code>llm-judge</code>, <code>similarity</code>, <code>max-tokens</code>, <code>cost-limit</code>, <code>max-latency</code>, and more. Weight assertions for a composite score.</p>
       </div>
       <div class="feature-card">
@@ -259,14 +259,14 @@ footer{background:var(--bg);border-top:1px solid var(--border);padding:32px 0}
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4.03 3-9 3S3 13.66 3 12"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/></svg>
         </span>
         <h3>SQLite history</h3>
-        <p>Every run is persisted locally. Query past results, compare scores across commits, track cost trends, and diff prompt versions — all without a cloud service.</p>
+        <p>Every run is persisted locally in SQLite. List past runs with <code>promptci history</code> and compare any two runs with <code>promptci diff</code> — all without a cloud service.</p>
       </div>
       <div class="feature-card">
         <span class="feature-icon">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         </span>
         <h3>Security guardrails</h3>
-        <p>ReDoS protection on all regex assertions, SSRF blocking on provider <code>baseUrl</code>, and path traversal guards on file variable sources. Safe to run in CI by default.</p>
+        <p>Regex assertions reject nested quantifiers that can cause ReDoS, the OpenAI <code>baseUrl</code> host is checked against an SSRF blocklist, and prompt globs cannot escape the working directory.</p>
       </div>
     </div>
   </div>
@@ -372,9 +372,13 @@ footer{background:var(--bg);border-top:1px solid var(--border);padding:32px 0}
     <span class="key">runs-on</span>: <span class="str">ubuntu-latest</span>
     <span class="key">steps</span>:
       - <span class="key">uses</span>: <span class="str">actions/checkout@v4</span>
-      - <span class="key">run</span>: <span class="str">npm install -g prompt-ci</span>
+      - <span class="key">uses</span>: <span class="str">actions/setup-node@v4</span>
+        <span class="key">with</span>:
+          <span class="key">node-version</span>: <span class="str">22</span>
+      - <span class="key">name</span>: <span class="str">Build prompt-ci (not on npm yet)</span>
+        <span class="key">run</span>: <span class="str">git clone --depth 1 https://github.com/LaSeunghyun/prompt-ci.git /tmp/prompt-ci &amp;&amp; cd /tmp/prompt-ci &amp;&amp; npm install &amp;&amp; npm run build</span>
       - <span class="key">name</span>: <span class="str">Run prompt evals</span>
-        <span class="key">run</span>: <span class="str">promptci run --reporter ci</span>
+        <span class="key">run</span>: <span class="str">node /tmp/prompt-ci/packages/cli/dist/index.js run --reporter ci</span>
         <span class="key">env</span>:
           <span class="key">OPENAI_API_KEY</span>: <span class="str">${{ secrets.OPENAI_API_KEY }}</span></pre>
         </div>
@@ -497,10 +501,9 @@ footer{background:var(--bg);border-top:1px solid var(--border);padding:32px 0}
     <div class="footer-inner">
       <span class="footer-logo"><span>prompt</span>-ci</span>
       <ul class="footer-links">
-        <li><a href="#">GitHub</a></li>
-        <li><a href="#">npm</a></li>
-        <li><a href="#">Changelog</a></li>
-        <li><a href="#">License (MIT)</a></li>
+        <li><a href="https://github.com/LaSeunghyun/prompt-ci">GitHub</a></li>
+        <li><a href="https://github.com/LaSeunghyun/prompt-ci/commits/master">Commits</a></li>
+        <li><a href="https://github.com/LaSeunghyun/prompt-ci/blob/master/LICENSE">License (MIT)</a></li>
       </ul>
       <span class="footer-copy">MIT License</span>
     </div>
