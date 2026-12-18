@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import pc from 'picocolors';
 
 const CONFIG_YAML = `# Prompt CI/CD configuration
-# See https://github.com/your-org/prompt-ci for full docs
+# See https://github.com/LaSeunghyun/prompt-ci for full docs
 
 defaultProvider: openai
 defaultModel: gpt-4o-mini

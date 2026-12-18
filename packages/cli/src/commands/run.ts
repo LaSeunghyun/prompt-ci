@@ -4,6 +4,8 @@
 
 import { Command } from 'commander';
 import pc from 'picocolors';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import {
   loadConfig,
   loadPromptFiles,
@@ -16,7 +18,6 @@ import {
   MarkdownReporter,
   CIReporter,
 } from '@prompt-ci/core';
-import type { Reporter } from '@prompt-ci/core';
 import { createProgress } from '../formatters/progress.js';
 
 const DEFAULT_GLOB = 'prompts/**/*.prompt.yaml';
@@ -25,8 +26,8 @@ export function makeRunCommand(): Command {
   return new Command('run')
     .description('Run prompt evaluations')
     .argument('[glob]', 'Glob pattern for prompt files', DEFAULT_GLOB)
-    .option('-c, --concurrency <n>', 'Max concurrent test executions', '5')
-    .option('-t, --timeout <ms>', 'Per-test timeout in milliseconds', '30000')
+    .option('-c, --concurrency <n>', 'Max concurrent test executions')
+    .option('-t, --timeout <ms>', 'Per-test timeout in milliseconds')
     .option('--dry-run', 'Estimate cost without calling providers')
     .option('--filter <regex>', 'Only run tests whose name matches regex')
     .option(
@@ -38,8 +39,8 @@ export function makeRunCommand(): Command {
     .option('--output <path>', 'Output path for json/html/markdown reporters')
     .option('--config <path>', 'Path to promptci.config.yaml')
     .action(async (glob: string, opts: {
-      concurrency: string;
-      timeout: string;
+      concurrency?: string;
+      timeout?: string;
       dryRun?: boolean;
       filter?: string;
       reporter: string[];
@@ -71,10 +72,10 @@ export function makeRunCommand(): Command {
 
         const progress = createProgress(totalTests);
 
-        // 3. Run eval
+        // 3. Run eval (CLI flags override concurrency / timeout from config)
         const run = await runEval(promptFiles, config, {
-          concurrency: parseInt(opts.concurrency, 10),
-          timeoutMs: parseInt(opts.timeout, 10),
+          concurrency: opts.concurrency !== undefined ? parseInt(opts.concurrency, 10) : undefined,
+          timeoutMs: opts.timeout !== undefined ? parseInt(opts.timeout, 10) : undefined,
           dryRun: opts.dryRun ?? false,
           filter: opts.filter,
           onTestComplete: (_result, current, _total) => {
@@ -84,26 +85,40 @@ export function makeRunCommand(): Command {
 
         progress.done();
 
-        // 4. Resolve reporters
-        const reporterTypes = opts.reporter.length > 0 ? opts.reporter : ['console'];
-        const reporters: Reporter[] = reporterTypes.map((type) => {
+        // 4. Resolve reporters (CLI --reporter overrides reporters in config)
+        const reporterSpecs = opts.reporter.length > 0
+          ? opts.reporter
+          : (config.reporters && config.reporters.length > 0 ? config.reporters : ['console']);
+
+        for (const spec of reporterSpecs) {
+          const type = typeof spec === 'string' ? spec : spec.type;
+          const outputPath = typeof spec === 'string' ? opts.output : (opts.output ?? spec.output);
           switch (type) {
-            case 'json':
-              return new JsonReporter(opts.output);
+            case 'json': {
+              const json = new JsonReporter(outputPath).report(run);
+              if (!outputPath) process.stdout.write(json + '\n');
+              break;
+            }
             case 'html':
-              return new HtmlReporter();
-            case 'markdown':
-              return new MarkdownReporter();
+            case 'markdown': {
+              const text = type === 'html'
+                ? new HtmlReporter().report(run)
+                : new MarkdownReporter().report(run);
+              if (outputPath) {
+                mkdirSync(dirname(outputPath), { recursive: true });
+                writeFileSync(outputPath, text, 'utf-8');
+              } else {
+                process.stdout.write(text + '\n');
+              }
+              break;
+            }
             case 'ci':
-              return new CIReporter();
+              new CIReporter().report(run);
+              break;
             case 'console':
             default:
-              return new ConsoleReporter();
+              new ConsoleReporter().report(run);
           }
-        });
-
-        for (const reporter of reporters) {
-          reporter.report(run);
         }
 
         // 5. Save to history DB
