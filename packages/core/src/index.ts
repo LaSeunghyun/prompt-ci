@@ -9,6 +9,9 @@ export type {
   TestCase,
   AssertionType,
   Assertion,
+  CustomFnResult,
+  CustomFnReturn,
+  CustomFn,
   TokenUsage,
   PromptResponse,
   AssertionResult,
@@ -40,6 +43,7 @@ export type { RunOptions } from './runner/executor.js';
 
 // Assertions
 export { evaluateAssertion } from './assertions/engine.js';
+export { evaluateCustomFn } from './assertions/custom-fn.js';
 
 // Reporters
 export type { Reporter } from './reporters/base.js';

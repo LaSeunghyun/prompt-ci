@@ -7,6 +7,7 @@ import { evaluateCostLimit } from './cost-limit.js';
 import { evaluateLatency } from './latency.js';
 import { evaluateWithJudge } from './llm-judge.js';
 import { evaluateSimilarity } from './similarity.js';
+import { evaluateCustomFn } from './custom-fn.js';
 
 /**
  * Dispatch an assertion to the correct handler and return the result.
@@ -135,13 +136,12 @@ async function _dispatch(
       );
 
     case 'custom-fn':
-      return {
+      return evaluateCustomFn(
+        response.content,
         assertion,
-        passed: false,
-        message: 'custom-fn assertions must be evaluated by the caller',
-        score: 0,
-        durationMs: elapsed(),
-      };
+        elapsed(),
+        response,
+      );
 
     default: {
       const exhaustive: never = assertion.type;

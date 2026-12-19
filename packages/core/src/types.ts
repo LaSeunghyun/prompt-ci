@@ -62,6 +62,22 @@ export interface Assertion {
   weight?: number;
 }
 
+/** Result object a custom-fn function may return instead of a boolean or score. */
+export interface CustomFnResult {
+  passed: boolean;
+  score?: number;
+  message?: string;
+}
+
+/** Values a custom-fn function may return (or resolve to). */
+export type CustomFnReturn = boolean | number | CustomFnResult;
+
+/** Signature of a function exported by a custom-fn module. */
+export type CustomFn = (
+  content: string,
+  response: PromptResponse,
+) => CustomFnReturn | Promise<CustomFnReturn>;
+
 // ---------------------------------------------------------------------------
 // Execution Results
 // ---------------------------------------------------------------------------

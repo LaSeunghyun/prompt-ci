@@ -15,7 +15,7 @@ prompt-ci brings software engineering discipline to prompt development. Define p
 ## Why?
 
 - **Prompt drift is silent.** When you tweak a prompt, you have no way to know what else broke. prompt-ci gives you a regression suite.
-- **No test harness exists.** Most teams validate prompts by eyeballing outputs in a chat window. prompt-ci gives you 11 assertion types, from `contains` to `llm-judge`.
+- **No test harness exists.** Most teams validate prompts by eyeballing outputs in a chat window. prompt-ci gives you 12 assertion types, from `contains` to `custom-fn`.
 - **Manual evaluation doesn't scale.** Running prompt variants by hand across dozens of test cases is slow and inconsistent. prompt-ci runs them in parallel and stores every result in SQLite.
 
 ---
@@ -120,7 +120,7 @@ The command exits with code `1` when any test fails, so it works as a CI gate. T
 | Feature | Description |
 |---|---|
 | `.prompt.yaml` format | One file per prompt: model settings, a `{{variable}}` template, variable declarations, and inline test cases |
-| 11 assertion types | `contains`, `not-contains`, `regex`, `not-regex`, `json-schema`, `is-json`, `max-tokens`, `cost-limit`, `max-latency`, `llm-judge`, `similarity` |
+| 12 assertion types | `contains`, `not-contains`, `regex`, `not-regex`, `json-schema`, `is-json`, `max-tokens`, `cost-limit`, `max-latency`, `llm-judge`, `similarity`, `custom-fn` |
 | Multi-provider | OpenAI, Anthropic, and Ollama (local) out of the box, behind the `ProviderAdapter` interface |
 | 5 reporters | Console (ANSI colours), JSON, HTML (self-contained dark theme), Markdown, and CI (GitHub Actions annotations) |
 | SQLite history | Every run is stored locally in `.promptci/history.db`. Browse it with `promptci history` and compare two runs with `promptci diff` |
@@ -131,7 +131,7 @@ The command exits with code `1` when any test fails, so it works as a CI gate. T
 
 ### Notes and current limitations
 
-- `custom-fn` exists in the schema and types but is **not evaluated** yet — the engine marks it as failed (`custom-fn assertions must be evaluated by the caller`). Only the 11 types above are usable in `.prompt.yaml`.
+- `custom-fn` loads a local JS module (`.js`, `.mjs`, `.cjs`) at run time and runs it in the prompt-ci process. Only point it at files you trust.
 - Cost is estimated from a built-in price table for common OpenAI, Anthropic and Gemini models. Models that are not in the table report `$0`.
 - With `--dry-run`, assertions are not evaluated and are reported as failed, so the run exits `1`.
 
@@ -152,6 +152,7 @@ The command exits with code `1` when any test fails, so it works as a CI gate. T
 | `max-latency` | Response arrived within N ms | `5000` |
 | `llm-judge` | A judge model scores output against criteria (pass at score ≥ 0.7) | see below |
 | `similarity` | Word-overlap (Jaccard) similarity to a reference string ≥ threshold (default 0.6) | `reference: "..."`, `value: 0.8` |
+| `custom-fn` | Runs your own JS function against the output | `fn: "./checks/has-citation.js"` |
 
 **`llm-judge` example:**
 
@@ -172,6 +173,29 @@ assertions:
     reference: "Positive sentiment detected."
     value: 0.7   # threshold
 ```
+
+**`custom-fn` example:**
+
+```yaml
+assertions:
+  - type: custom-fn
+    fn: ./checks/has-citation.js
+```
+
+```js
+// checks/has-citation.js — receives (content, response)
+export default function (content, response) {
+  const ok = /\[\d+\]/.test(content);
+  return { passed: ok, score: ok ? 1 : 0, message: ok ? 'citation found' : 'no citation marker' };
+}
+```
+
+- The path comes from `fn`, or from `value` when it is a string, and is resolved from the directory where you run `promptci`. Only `.js`, `.mjs`, and `.cjs` files are loaded.
+- The module must export a function as `default`, `fn`, or `check`. It is called with `(content, response)` and may return (or resolve to, for async functions):
+  - `boolean` — pass/fail, with score `1` or `0`
+  - a number between `0` and `1` — used as the score; passes at `≥ 0.5`
+  - `{ passed, score?, message? }` — `score` defaults to `1` or `0` from `passed`
+- A missing path, an unsupported extension, a missing file, a load error, a non-function export, or an error thrown by the function is reported as a failed assertion (`score: 0`) with a readable message instead of stopping the run.
 
 ---
 
