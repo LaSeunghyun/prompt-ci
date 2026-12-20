@@ -83,7 +83,7 @@ export OPENAI_API_KEY=sk-...
 npx promptci run
 ```
 
-`promptci run` reads `prompts/**/*.prompt.yaml` by default. Pass another glob as the first argument to override it (for example `npx promptci run 'evals/**/*.prompt.yaml'`).
+`promptci run` reads `prompts/**/*.prompt.yaml` by default. Pass another glob as the first argument to override it (for example `npx promptci run 'evals/**/*.prompt.yaml'`), or an exact `.prompt.yaml` path to run a single file (for example `npx promptci run prompts/summarize.prompt.yaml`). Directories named `node_modules` and `.git` are not scanned.
 
 Example output:
 

@@ -4,7 +4,7 @@
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { resolve, join, extname, sep } from 'node:path';
+import { resolve, join, extname } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { PromptFileSchema } from '../schema.js';
 import type { PromptFile } from '../types.js';
@@ -92,13 +92,28 @@ function globToRegex(pattern: string): RegExp {
   return new RegExp('^' + regex + '$');
 }
 
-/** Recursively collect all files under a directory. */
+/** Dependency and VCS folders are never scanned for prompt files. */
+const SKIP_DIRS = new Set(['node_modules', '.git']);
+
+/** Recursively collect all files under a directory. Missing or unreadable folders yield no files. */
 function collectFiles(dir: string): string[] {
   const results: string[] = [];
-  for (const entry of readdirSync(dir)) {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return results;
+  }
+  for (const entry of entries) {
     const full = join(dir, entry);
-    const stat = statSync(full);
+    let stat: ReturnType<typeof statSync>;
+    try {
+      stat = statSync(full);
+    } catch {
+      continue; // broken symlink or file removed while scanning
+    }
     if (stat.isDirectory()) {
+      if (SKIP_DIRS.has(entry)) continue;
       results.push(...collectFiles(full));
     } else {
       results.push(full);
@@ -107,36 +122,53 @@ function collectFiles(dir: string): string[] {
   return results;
 }
 
+const isYaml = (file: string): boolean => {
+  const ext = extname(file).toLowerCase();
+  return ext === '.yaml' || ext === '.yml';
+};
+
 /**
  * Load all YAML prompt files matching the given glob pattern.
- * The pattern is resolved relative to cwd.
+ * The pattern is resolved relative to cwd. An exact file path is also accepted.
  */
 export function loadPromptFiles(globPattern: string): PromptFile[] {
-  // Determine the non-glob prefix as the base directory to scan
-  const normalised = globPattern.replace(/\\/g, '/');
-  const firstWild = normalised.search(/[*?]/);
-  const prefixPath = firstWild === -1 ? normalised : normalised.slice(0, normalised.lastIndexOf('/', firstWild));
-  const baseDir = resolve(prefixPath || '.');
+  const cwd = process.cwd().replace(/\\/g, '/');
+  const absPattern = resolve(globPattern.replace(/\\/g, '/')).replace(/\\/g, '/');
+
+  // The part of the resolved pattern before the first wildcard is the base directory to scan
+  const firstWild = absPattern.search(/[*?]/);
+  const baseDir =
+    firstWild === -1
+      ? absPattern
+      : absPattern.slice(0, absPattern.lastIndexOf('/', firstWild));
 
   // Path traversal protection: reject patterns that escape cwd
-  const cwd = process.cwd();
-  const normBase = baseDir.replace(/\\/g, '/');
-  const normCwd = cwd.replace(/\\/g, '/');
-  if (!normBase.startsWith(normCwd + '/') && normBase !== normCwd) {
+  const cwdPrefix = cwd.endsWith('/') ? cwd : cwd + '/';
+  if (baseDir !== cwd && !baseDir.startsWith(cwdPrefix)) {
     throw new Error(
       `Glob pattern escapes working directory: "${globPattern}" resolves to "${baseDir}"`,
     );
   }
 
-  const re = globToRegex(resolve(normalised).replace(/\\/g, '/'));
+  // No wildcard: the pattern names a single file
+  if (firstWild === -1) {
+    if (!isYaml(baseDir)) return [];
+    try {
+      if (!statSync(baseDir).isFile()) return [];
+    } catch {
+      return [];
+    }
+    return [loadPromptFile(baseDir)];
+  }
+
+  const re = globToRegex(absPattern);
   const allFiles = collectFiles(baseDir);
 
   const matched = allFiles.filter((f) => re.test(f.replace(/\\/g, '/')));
 
   const results: PromptFile[] = [];
   for (const file of matched) {
-    const ext = extname(file).toLowerCase();
-    if (ext !== '.yaml' && ext !== '.yml') continue;
+    if (!isYaml(file)) continue;
     results.push(loadPromptFile(file));
   }
   return results;
