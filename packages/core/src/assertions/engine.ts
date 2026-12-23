@@ -11,6 +11,10 @@ import { evaluateCustomFn } from './custom-fn.js';
 
 /**
  * Dispatch an assertion to the correct handler and return the result.
+ *
+ * An evaluator that throws (for example a malformed assertion config that the
+ * handler did not guard against) is reported as a failed assertion so one bad
+ * assertion cannot abort the whole eval run.
  */
 export async function evaluateAssertion(
   assertion: Assertion,
@@ -20,8 +24,17 @@ export async function evaluateAssertion(
 ): Promise<AssertionResult> {
   const start = Date.now();
 
-  const result = await _dispatch(assertion, response, judgeAdapter, judgeModel, start);
-  return result;
+  try {
+    return await _dispatch(assertion, response, judgeAdapter, judgeModel, start);
+  } catch (err) {
+    return {
+      assertion,
+      passed: false,
+      message: `Assertion could not be evaluated: ${err instanceof Error ? err.message : String(err)}`,
+      score: 0,
+      durationMs: Date.now() - start,
+    };
+  }
 }
 
 async function _dispatch(
@@ -73,7 +86,7 @@ async function _dispatch(
     case 'json-schema':
       return evaluateJsonSchema(
         response.content,
-        assertion.value as object,
+        assertion.value,
         assertion,
         elapsed(),
       );

@@ -250,6 +250,8 @@ tests:
 
 `{{variable}}` placeholders are filled from the resolved variables; an unresolved placeholder fails the test. `${ENV_VAR}` placeholders inside prompt files and config files are replaced from the environment when the file is loaded.
 
+A problem in one test case — a missing required variable, an unresolved placeholder, a malformed assertion (for example `json-schema` without a valid schema), a provider that is not configured, or a failed provider call — is recorded as a failed result for that test only. The rest of the run still executes, is reported, and is saved to history. A test whose provider call failed never passes, even if it declares no assertions.
+
 ---
 
 ## Configuration

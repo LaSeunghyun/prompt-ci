@@ -105,18 +105,39 @@ async function runSingleTest(
 ): Promise<TestResult> {
   const testStart = Date.now();
 
-  // 1. Resolve variables
-  const vars = resolveVariables(promptFile, testCase);
-
-  // 2. Interpolate template
-  const userMessage = interpolate(promptFile.template, vars);
-
-  // 3. Determine model and provider
+  // Model and provider are resolved first because a test that fails before the
+  // provider call still reports them.
   const model = testCase.model ?? promptFile.model ?? ctx.config.defaultModel ?? 'gpt-4o-mini';
   const providerName = promptFile.provider ?? ctx.config.defaultProvider ?? 'openai';
   const adapter = ctx.getProvider(providerName) ?? ctx.getDefaultProvider();
 
-  // 4. dryRun — estimate cost without calling provider
+  // A problem in this test is recorded as a failed result — like a provider
+  // call error — so the remaining tests in the run still execute and report.
+  const failTest = (message: string): TestResult => {
+    const errorResponse: PromptResponse = {
+      content: '',
+      model,
+      provider: providerName,
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      cost: 0,
+      latencyMs: Date.now() - testStart,
+      finishReason: 'error',
+    };
+    const failedAssertions = buildErrorAssertions(testCase, message);
+    return buildTestResult(promptFile.name, testCase, errorResponse, failedAssertions, testStart);
+  };
+
+  // 1. Resolve variables, 2. interpolate the template. A missing required
+  // variable or an unresolved {{placeholder}} fails this test only.
+  let userMessage: string;
+  try {
+    const vars = resolveVariables(promptFile, testCase);
+    userMessage = interpolate(promptFile.template, vars);
+  } catch (err) {
+    return failTest(`Test setup failed: ${errorMessage(err)}`);
+  }
+
+  // 3. dryRun — estimate cost without calling provider
   if (opts.dryRun) {
     const dummyResponse: PromptResponse = {
       content: '[dry-run: no response]',
@@ -131,15 +152,15 @@ async function runSingleTest(
     return buildTestResult(promptFile.name, testCase, dummyResponse, assertionResults, testStart);
   }
 
-  // 5. Ensure we have a provider adapter
+  // 4. Ensure we have a provider adapter
   if (!adapter) {
-    throw new Error(
+    return failTest(
       `Provider "${providerName}" is not configured. ` +
       `Add it to promptci.config.yaml providers section or set the appropriate API key env var.`,
     );
   }
 
-  // 6. Call provider with timeout
+  // 5. Call provider with timeout
   let response: PromptResponse;
   try {
     response = await withTimeout(
@@ -147,21 +168,7 @@ async function runSingleTest(
       opts.timeoutMs,
     );
   } catch (err) {
-    const errorResponse: PromptResponse = {
-      content: '',
-      model,
-      provider: providerName,
-      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-      cost: 0,
-      latencyMs: Date.now() - testStart,
-      finishReason: 'error',
-    };
-    const failedAssertions = buildErrorAssertions(
-      testCase,
-      errorResponse,
-      (err as Error).message,
-    );
-    return buildTestResult(promptFile.name, testCase, errorResponse, failedAssertions, testStart);
+    return failTest(`Provider error: ${errorMessage(err)}`);
   }
 
   // 6. Resolve judge adapter/model for llm-judge assertions
@@ -239,18 +246,18 @@ function buildSkippedAssertions(
   }));
 }
 
-function buildErrorAssertions(
-  testCase: TestCase,
-  response: PromptResponse,
-  errorMessage: string,
-): AssertionResult[] {
+function buildErrorAssertions(testCase: TestCase, message: string): AssertionResult[] {
   return testCase.assertions.map((assertion) => ({
     assertion,
     passed: false,
-    message: `Provider error: ${errorMessage}`,
+    message,
     score: 0,
     durationMs: 0,
   }));
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 // ---------------------------------------------------------------------------
@@ -264,9 +271,12 @@ function buildTestResult(
   assertions: AssertionResult[],
   testStart: number,
 ): TestResult {
-  const passed = assertions.every((a) => a.passed);
-  const score =
-    assertions.length === 0
+  // A test whose provider call failed never passes, even with no assertions.
+  const errored = response.finishReason === 'error';
+  const passed = !errored && assertions.every((a) => a.passed);
+  const score = errored
+    ? 0
+    : assertions.length === 0
       ? 1
       : assertions.reduce((sum, a) => sum + a.score * (a.assertion.weight ?? 1), 0) /
         assertions.reduce((sum, a) => sum + (a.assertion.weight ?? 1), 0);
