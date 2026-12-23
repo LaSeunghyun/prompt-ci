@@ -1,4 +1,4 @@
-import Ajv from 'ajv';
+import Ajv, { type Schema } from 'ajv';
 import type { Assertion, AssertionResult } from '../types.js';
 
 const ajv = new Ajv({ allErrors: true });
@@ -7,11 +7,12 @@ const ajv = new Ajv({ allErrors: true });
  * Evaluate a json-schema assertion.
  *
  * First checks that the response is valid JSON, then validates the parsed
- * value against the provided JSON Schema.
+ * value against the provided JSON Schema. A missing or invalid schema is
+ * reported as a failed assertion instead of throwing out of Ajv.
  */
 export function evaluateJsonSchema(
   response: string,
-  schema: object,
+  schema: unknown,
   assertion: Assertion,
   durationMs: number,
 ): AssertionResult {
@@ -28,7 +29,29 @@ export function evaluateJsonSchema(
     };
   }
 
-  const validate = ajv.compile(schema);
+  if (schema === null || (typeof schema !== 'object' && typeof schema !== 'boolean')) {
+    return {
+      assertion,
+      passed: false,
+      message: 'json-schema assertion requires a JSON Schema in "value" (object or boolean)',
+      score: 0,
+      durationMs,
+    };
+  }
+
+  let validate: ReturnType<typeof ajv.compile>;
+  try {
+    validate = ajv.compile(schema as Schema);
+  } catch (err) {
+    return {
+      assertion,
+      passed: false,
+      message: `Invalid JSON Schema in "value": ${err instanceof Error ? err.message : String(err)}`,
+      score: 0,
+      durationMs,
+    };
+  }
+
   const valid = validate(parsed);
 
   if (valid) {
