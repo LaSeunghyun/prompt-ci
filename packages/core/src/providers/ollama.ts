@@ -6,15 +6,16 @@ interface OllamaMessage {
   content: string;
 }
 
+// Request body for Ollama's OpenAI-compatible endpoint (/v1/chat/completions).
+// Its fields are the OpenAI ones — temperature, top_p and max_tokens belong at
+// the top level. (`options` / `num_predict` are only read by the native /api/chat.)
 interface OllamaRequest {
   model: string;
   messages: OllamaMessage[];
   stream: false;
-  options?: {
-    temperature?: number;
-    top_p?: number;
-    num_predict?: number;
-  };
+  temperature?: number;
+  top_p?: number;
+  max_tokens?: number;
 }
 
 interface OllamaResponse {
@@ -22,15 +23,28 @@ interface OllamaResponse {
     message: { content: string };
     finish_reason: string;
   }>;
-  usage: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
+  // Some Ollama versions omit usage on the OpenAI-compatible endpoint.
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
   };
 }
 
 export interface OllamaAdapterOptions {
   baseUrl?: string;
+}
+
+const DEFAULT_BASE_URL = 'http://localhost:11434';
+
+/**
+ * OLLAMA_HOST is documented as host:port without a scheme, while a config
+ * baseUrl usually carries http://. Accept both and drop trailing slashes.
+ */
+function normalizeBaseUrl(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_BASE_URL;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
 }
 
 export class OllamaAdapter implements ProviderAdapter {
@@ -39,7 +53,7 @@ export class OllamaAdapter implements ProviderAdapter {
   private readonly baseUrl: string;
 
   constructor(options: OllamaAdapterOptions = {}) {
-    this.baseUrl = options.baseUrl ?? 'http://localhost:11434';
+    this.baseUrl = normalizeBaseUrl(options.baseUrl);
   }
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
@@ -56,11 +70,9 @@ export class OllamaAdapter implements ProviderAdapter {
       stream: false,
     };
 
-    const options: OllamaRequest['options'] = {};
-    if (request.temperature !== undefined) options.temperature = request.temperature;
-    if (request.topP !== undefined) options.top_p = request.topP;
-    if (request.maxTokens !== undefined) options.num_predict = request.maxTokens;
-    if (Object.keys(options).length > 0) body.options = options;
+    if (request.temperature !== undefined) body.temperature = request.temperature;
+    if (request.topP !== undefined) body.top_p = request.topP;
+    if (request.maxTokens !== undefined) body.max_tokens = request.maxTokens;
 
     const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
       method: 'POST',
@@ -80,16 +92,19 @@ export class OllamaAdapter implements ProviderAdapter {
     }
 
     const data = (await response.json()) as OllamaResponse;
-    const choice = data.choices[0];
+    const choice = data.choices?.[0];
+    const usage = data.usage;
+    const promptTokens = usage?.prompt_tokens ?? 0;
+    const completionTokens = usage?.completion_tokens ?? 0;
 
     return {
-      content: choice.message.content,
+      content: choice?.message?.content ?? '',
       usage: {
-        promptTokens: data.usage.prompt_tokens,
-        completionTokens: data.usage.completion_tokens,
-        totalTokens: data.usage.total_tokens,
+        promptTokens,
+        completionTokens,
+        totalTokens: usage?.total_tokens ?? promptTokens + completionTokens,
       },
-      finishReason: choice.finish_reason,
+      finishReason: choice?.finish_reason ?? 'unknown',
     };
   }
 
