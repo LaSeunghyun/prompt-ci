@@ -1,5 +1,5 @@
 import type { ProviderAdapter, ChatRequest, ChatResponse } from '../types.js';
-import { ProviderError } from './base.js';
+import { ProviderError, redactSecrets } from './base.js';
 import { calculateCost } from './pricing.js';
 
 interface AnthropicMessage {
@@ -72,7 +72,9 @@ export class AnthropicAdapter implements ProviderAdapter {
 
     if (!response.ok) {
       const text = await response.text();
-      const safeText = text.slice(0, 200).replace(/(sk-[A-Za-z0-9]+)/g, '[REDACTED]');
+      // Redact before truncating so a key that crosses the 200-char cut is
+      // removed whole instead of leaving its tail behind.
+      const safeText = redactSecrets(text, this.apiKey).slice(0, 200);
       throw new ProviderError(
         `Anthropic API error ${response.status}: ${safeText}`,
         this.name,
