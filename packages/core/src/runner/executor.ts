@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import pLimit from 'p-limit';
 import type {
+  Assertion,
   PromptFile,
   TestCase,
   TestResult,
@@ -171,22 +172,43 @@ async function runSingleTest(
     return failTest(`Provider error: ${errorMessage(err)}`);
   }
 
-  // 6. Resolve judge adapter/model for llm-judge assertions
-  const judgeConfig = promptFile.tests
-    ? testCase.assertions.find((a) => a.type === 'llm-judge')?.judge ?? ctx.config.judge
-    : ctx.config.judge;
-  const judgeProviderName = judgeConfig?.provider ?? ctx.config.defaultProvider ?? 'openai';
-  const judgeModel = judgeConfig?.model ?? ctx.config.defaultModel ?? model;
-  const judgeAdapter = ctx.getProvider(judgeProviderName) ?? adapter;
-
-  // 7. Run all assertions
+  // 6. Run all assertions. Every llm-judge assertion resolves its own judge
+  // adapter and model, so two llm-judge assertions in one test can use
+  // different judges.
   const assertionResults: AssertionResult[] = await Promise.all(
-    testCase.assertions.map((assertion) =>
-      evaluateAssertion(assertion, response, judgeAdapter, judgeModel),
-    ),
+    testCase.assertions.map((assertion) => {
+      if (assertion.type !== 'llm-judge') {
+        return evaluateAssertion(assertion, response);
+      }
+      const judge = resolveJudge(assertion, ctx, adapter, model);
+      return evaluateAssertion(assertion, response, judge.adapter, judge.model);
+    }),
   );
 
   return buildTestResult(promptFile.name, testCase, response, assertionResults, testStart);
+}
+
+// ---------------------------------------------------------------------------
+// Judge resolution
+// ---------------------------------------------------------------------------
+
+/**
+ * Resolve the judge adapter and model for one llm-judge assertion. Each field
+ * is taken from the assertion's own `judge` block first, then from
+ * `judge` in the config, then from the run defaults (defaultProvider /
+ * defaultModel / the prompt's own model).
+ */
+function resolveJudge(
+  assertion: Assertion,
+  ctx: RunContext,
+  promptAdapter: ProviderAdapter | undefined,
+  promptModel: string,
+): { adapter: ProviderAdapter | undefined; model: string } {
+  const providerName =
+    assertion.judge?.provider ?? ctx.config.judge?.provider ?? ctx.config.defaultProvider ?? 'openai';
+  const judgeModel =
+    assertion.judge?.model ?? ctx.config.judge?.model ?? ctx.config.defaultModel ?? promptModel;
+  return { adapter: ctx.getProvider(providerName) ?? promptAdapter, model: judgeModel };
 }
 
 // ---------------------------------------------------------------------------
