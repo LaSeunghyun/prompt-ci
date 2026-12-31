@@ -165,6 +165,8 @@ assertions:
       model: gpt-4o
 ```
 
+Each `llm-judge` assertion resolves its judge on its own: its `judge` block overrides `judge` in the config field by field, and anything left unset falls back to `defaultModel` (or the prompt's model).
+
 **`similarity` example:**
 
 ```yaml

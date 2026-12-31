@@ -14,6 +14,19 @@ Response to evaluate:
 {{response}}`;
 
 /**
+ * Fill the judge prompt template. A single pass over the template's own
+ * placeholders: text that is inserted (the criteria, the model's response) is
+ * never scanned again, and because the replacer is a function, `$&`, `$'`,
+ * `` $` `` or `$$` in the response are inserted literally instead of being read
+ * as String.prototype.replace patterns.
+ */
+function buildJudgePrompt(criteria: string, response: string): string {
+  return JUDGE_PROMPT.replace(/\{\{(criteria|response)\}\}/g, (_match, name: string) =>
+    name === 'criteria' ? criteria : response,
+  );
+}
+
+/**
  * Evaluate a response using an LLM judge.
  *
  * Sends the response and criteria to the judge model and expects a JSON reply
@@ -27,9 +40,7 @@ export async function evaluateWithJudge(
   assertion: Assertion,
   durationMs: number,
 ): Promise<AssertionResult> {
-  const userMessage = JUDGE_PROMPT
-    .replace('{{criteria}}', criteria)
-    .replace('{{response}}', response);
+  const userMessage = buildJudgePrompt(criteria, response);
 
   let judgeResponse: string;
   try {
